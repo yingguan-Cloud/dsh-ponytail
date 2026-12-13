@@ -1,0 +1,13 @@
+# DSH bundle patch: inserts the ponytail row into a profile's layer stack.
+# Keep this file in sync with index.js defaults; every field here is optional.
+- insert:
+    - id: ponytail
+      name: dsh-ponytail
+      config:
+        # off | lite | full | ultra — the level a new session starts at.
+        defaultMode: full
+        # Only emit the ruleset on turns that look like code work, so ordinary
+        # question/answer, summarising and research turns stay unaffected.
+        codeOnly: true
+        # false = a new session starts with ponytail off until /ponytail is used.
+        autoActivate: true

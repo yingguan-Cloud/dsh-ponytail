@@ -1,0 +1,67 @@
+{
+  "name": "dsh-ponytail",
+  "version": "5.4.0-dsh.5",
+  "description": "Ponytail for the coding assistant (DSH): lazy senior dev mode — the smallest change that fully solves a code task, plus /ponytail level switching and review/audit/debt/gain/help skills.",
+  "private": true,
+  "type": "module",
+  "icon": "./icon.svg",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "rules.js",
+    "skills.js",
+    "state.js",
+    "prefs.js",
+    "schema.js",
+    "client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check rules.js && node --check skills.js && node --check state.js && node --check prefs.js && node --check schema.js && node --check client.js",
+    "test": "node tools/smoke.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.3.0-rc.1+": "compatible"
+      }
+    }
+  },
+  "keywords": [
+    "the coding assistant",
+    "dsh",
+    "cordis",
+    "plugin",
+    "ponytail",
+    "yagni",
+    "skill"
+  ],
+  "license": "MIT",
+  "author": "yingguan-Cloud (DSH port); Dietrich Gebert (original ponytail)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yingguan-Cloud/dsh-ponytail.git"
+  },
+  "homepage": "https://github.com/yingguan-Cloud/dsh-ponytail"
+}
