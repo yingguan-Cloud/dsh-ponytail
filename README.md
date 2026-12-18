@@ -144,11 +144,12 @@ DSH 核心包在 `resources/app.asar` 里，profile 的 `node_modules/@deepseek-
 | `skills.js` | 七个技能的正文（迁自上游 SKILL.md） |
 | `state.js` | 会话级档位状态与原子持久化 |
 | `prefs.js` | 面板三选项的读写与校验 |
+| `storage.js` | 共享原子 JSON 写入（偏好与会话状态） |
 | `schema.js` | 加载宿主 schemastery，构造 `Config` |
 | `client.js` | 浏览器端侧边栏面板（`window.__ModuleLoader__` 模块） |
 | `cordis.patch.yml` | bundle 补丁：插入 `ponytail` 插件行 |
 | `icon.svg` | 插件图标 |
-| `tools/smoke.mjs` | 48 项纯 Node 测试 |
+| `tools/smoke.mjs` | 51 项纯 Node 测试 |
 | `tools/probe-host.mjs` | 8 项真实 Electron 运行时测试（schema 与 Settings 字段） |
 
 ---
@@ -159,7 +160,7 @@ DSH 核心包在 `resources/app.asar` 里，profile 的 `node_modules/@deepseek-
 # 语法检查
 npm run check
 
-# 纯 Node 测试（48 项）
+# 纯 Node 测试（51 项）
 node tools/smoke.mjs
 ```
 

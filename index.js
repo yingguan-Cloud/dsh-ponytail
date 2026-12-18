@@ -104,9 +104,9 @@ function lastUserText(messages) {
 }
 
 /**
- * True when a ponytail notice is still part of the visible history. Scans the
- * session surface newest-first so a compaction that shadowed the notice is
- * detected and the next code turn re-injects it.
+ * True when the newest ponytail notice still visible in history is active.
+ * Scans the surface newest-first so compaction is detected and the next code
+ * turn re-injects the ruleset.
  */
 export function hasVisibleNotice(agent) {
   const session = agent?.session
@@ -114,8 +114,8 @@ export function hasVisibleNotice(agent) {
   if (!Array.isArray(nodes) || typeof session?.eventAt !== 'function') return false
   for (let index = nodes.length - 1; index >= 0; index -= 1) {
     const event = session.eventAt(nodes[index])
-    if (event?.type !== 'user/message') continue
-    if (event.data?.source?.kind === SOURCE_KIND) return true
+    if (event?.type !== 'user/message' || event.data?.source?.kind !== SOURCE_KIND) continue
+    return !textOf(event.data).startsWith('PONYTAIL MODE OFF')
   }
   return false
 }
@@ -143,14 +143,14 @@ const OFF_NOTICE = 'PONYTAIL MODE OFF — the ponytail rules no longer apply. '
  * @param {object} input
  * @param {string} input.level - the session's current level.
  * @param {string|undefined} input.emitted - the level last injected.
- * @param {boolean} input.visible - whether an earlier notice is still in history.
+ * @param {boolean} input.visible - whether the newest visible notice is active.
  * @param {Array} input.messages - the batch entering this step.
  * @param {boolean} input.codeOnly - whether the code-work gate is on.
  * @returns the message to append, or `undefined` for none.
  */
 export function composeNotice({ level, emitted, visible, messages, codeOnly }) {
   if (level === 'off') {
-    // Tell the model to stop only if it can still read a start notice.
+    // Tell the model to stop only while an active ruleset is still readable.
     return visible ? notice(OFF_NOTICE) : undefined
   }
 
@@ -245,9 +245,9 @@ export function apply(ctx, rawConfig) {
     if (typeof connectionCtx.connection?.fetch?.register !== 'function') return
     connectionCtx.effect(() => connectionCtx.connection.fetch.register({
       path: PANEL_ROUTE,
-      methods: ['GET'],
+      methods: ['GET', 'POST'],
       requestBody: 'buffered',
-      fetch: panelRequest(book, prefs),
+      fetch: panelRequest(book, prefs, ready),
     }), `ponytail: ${PANEL_ROUTE}`)
   })
 
@@ -321,24 +321,33 @@ function jsonResponse(value, status = 200) {
 /**
  * One local endpoint for the sidebar panel.
  *
- * `GET /api/dsh-ponytail` reads the three options.
- * `GET /api/dsh-ponytail?set=<field>&value=<v>` writes one of them.
- * Writes are validated here so a bad value never reaches the preference file.
+ * `GET /api/dsh-ponytail` reads the three options. `POST /api/dsh-ponytail`
+ * with a JSON `{ field, value }` writes one. Mutations are POST-only so simple
+ * cross-site GETs and link prefetch cannot change settings; JSON also forces a
+ * CORS preflight which this endpoint never allows.
  */
-function panelRequest(book, prefs) {
+function panelRequest(book, prefs, ready) {
   return async (request) => {
     try {
-      const url = new URL(request.url)
-      const field = url.searchParams.get('set')
-      if (field !== null) {
-        const value = url.searchParams.get('value')
+      await ready
+      if (request.method === 'POST') {
+        const contentType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+        if (contentType !== 'application/json') return jsonResponse({ error: 'content-type must be application/json' }, 415)
+        let body
+        try {
+          body = await request.json()
+        } catch {
+          return jsonResponse({ error: 'body must be valid JSON' }, 400)
+        }
+        const field = body?.field
+        const value = body?.value
         if (field === 'defaultMode') {
           if (!LEVELS.includes(value)) return jsonResponse({ error: `unknown level "${value}"` }, 400)
           await prefs.update({ defaultMode: value })
           book.setDefault(value)
         } else if (field === 'codeOnly' || field === 'autoActivate') {
-          if (value !== 'true' && value !== 'false') return jsonResponse({ error: 'value must be true or false' }, 400)
-          await prefs.update({ [field]: value === 'true' })
+          if (typeof value !== 'boolean') return jsonResponse({ error: 'value must be a boolean' }, 400)
+          await prefs.update({ [field]: value })
         } else {
           return jsonResponse({ error: `unknown field "${field}"` }, 400)
         }
@@ -385,7 +394,11 @@ function registerCommands(commandCtx, book, prefs, ready) {
           return { kind: 'error', text: `Unknown level "${defaultMatch[1]}". Use one of: ${LEVELS.join(', ')}.` }
         }
         const current = book.level(session)
-        await prefs.update({ defaultMode: level })
+        try {
+          await prefs.update({ defaultMode: level })
+        } catch {
+          return { kind: 'error', text: 'Could not save the default level. Check that the DSH profile is writable.' }
+        }
         book.setDefault(level)
         return {
           kind: 'success',

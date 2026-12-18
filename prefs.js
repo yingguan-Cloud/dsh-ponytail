@@ -6,14 +6,15 @@
  *  - this file stores whatever the user picked at runtime, so a panel edit
  *    survives a restart without rewriting the patch.
  *
- * A missing or malformed file yields the shipped defaults. A failed write is
- * non-fatal: the in-memory value already took effect for this process.
+ * A missing or malformed file yields the shipped defaults. A failed write
+ * rejects and leaves the live value unchanged, so callers can report the error.
  *
  * @module dsh-ponytail/prefs
  */
 
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile } from 'node:fs/promises'
+
+import { saveJson } from './storage.js'
 
 export const LEVELS = ['off', 'lite', 'full', 'ultra']
 const LEVEL_SET = new Set(LEVELS)
@@ -39,16 +40,7 @@ export async function loadPrefs(file, fallback) {
 
 /** Write atomically: a partial write must never truncate the file. */
 export async function savePrefs(file, prefs) {
-  const text = JSON.stringify(prefs, null, 2)
-  await mkdir(dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
-  try {
-    await writeFile(temp, text, 'utf8')
-    await rename(temp, file)
-  } catch {
-    await writeFile(file, text, 'utf8').catch(() => {})
-    await rm(temp, { force: true }).catch(() => {})
-  }
+  saveJson(file, prefs)
 }
 
 /**
@@ -70,10 +62,12 @@ export function createPrefs(file, fallback) {
     value() {
       return { ...current }
     },
-    /** Validate and persist one patch; returns the resulting values. */
+    /** Validate and persist one patch; the live value changes only after the save succeeds. */
     async update(patch) {
-      current = normalizePrefs({ ...current, ...(patch ?? {}) }, current)
-      await savePrefs(file, current).catch(() => {})
+      await ready
+      const next = normalizePrefs({ ...current, ...(patch ?? {}) }, current)
+      saveJson(file, next)
+      current = next
       return { ...current }
     },
   }

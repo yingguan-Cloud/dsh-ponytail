@@ -17,7 +17,12 @@ window.__ModuleLoader__.load({
         const apply = async (field, value) => {
           setBusy(true)
           try {
-            const response = await fetch(`/api/dsh-ponytail?set=${field}&value=${encodeURIComponent(value)}`, { credentials: 'same-origin' })
+            const response = await fetch('/api/dsh-ponytail', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ field, value }),
+              credentials: 'same-origin',
+            })
             const body = await response.json()
             if (!response.ok) throw new Error(body.error || `HTTP ${response.status}`)
             setState(body)
@@ -51,7 +56,7 @@ window.__ModuleLoader__.load({
             type: 'checkbox',
             checked: config ? config[field] === true : false,
             disabled: busy || config === undefined,
-            onChange: (e) => apply(field, String(e.target.checked)),
+            onChange: (e) => apply(field, e.target.checked),
           }))
 
         const segment = h('div', { className: 'pt-seg', role: 'group', 'aria-label': '默认档位' },

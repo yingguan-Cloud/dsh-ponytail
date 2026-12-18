@@ -138,8 +138,9 @@ The plugin writes nothing outside the DSH profile and installs no global files.
 | `rules.js` | Level table, ladder text, deactivation phrases, code-work gate. |
 | `skills.js` | The seven skill bodies, migrated from upstream `SKILL.md`. |
 | `state.js` | Per-session level state and its atomic persistence. |
+| `storage.js` | Shared atomic JSON writes for preferences and session state. |
 | `schema.js` | Loads the host's `schemastery` and builds the `Config` schema. |
-| `tools/smoke.mjs` | 47 checks over registration, grammar, injection and persistence (plain Node). |
+| `tools/smoke.mjs` | 51 checks over registration, grammar, injection and persistence (plain Node). |
 | `tools/probe-host.mjs` | 8 checks that need the packaged runtime: schema bridge and Settings fields. |
 
 ## Checks

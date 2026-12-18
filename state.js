@@ -18,9 +18,11 @@
  * @module dsh-ponytail/state
  */
 
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
+
+import { saveJson } from './storage.js'
 
 const MAX_SESSIONS = 500
 
@@ -62,18 +64,8 @@ export async function loadPersisted(file) {
 }
 
 /** Write the map atomically: a partial write must never truncate the file. */
-export async function savePersisted(file, entries) {
-  const text = JSON.stringify(Object.fromEntries(entries.slice(-MAX_SESSIONS)), null, 2)
-  await mkdir(dirname(file), { recursive: true })
-  const temp = `${file}.${process.pid}.${Date.now()}.tmp`
-  try {
-    await writeFile(temp, text, 'utf8')
-    await rename(temp, file)
-  } catch {
-    // Windows occasionally refuses the replace; fall back to a direct write.
-    await writeFile(file, text, 'utf8').catch(() => {})
-    await rm(temp, { force: true }).catch(() => {})
-  }
+export function savePersisted(file, entries) {
+  return saveJson(file, Object.fromEntries(entries.slice(-MAX_SESSIONS)))
 }
 
 /**
@@ -116,6 +108,8 @@ export function createLevelBook(ctx, options) {
 
   function remember(session, state) {
     if (session?.id === undefined) return
+    // Re-insert so a session still in use is not dropped by the size cap.
+    delete persisted[session.id]
     persisted[session.id] = { level: state.level, ...state.emitted === undefined ? {} : { emitted: state.emitted } }
     dirty = true
     if (flushTimer !== undefined) clearTimeout(flushTimer)
@@ -126,7 +120,11 @@ export function createLevelBook(ctx, options) {
   function flush() {
     if (!dirty) return
     dirty = false
-    void savePersisted(file, Object.entries(persisted)).catch(() => {})
+    try {
+      savePersisted(file, Object.entries(persisted))
+    } catch (error) {
+      ctx?.logger?.warn?.('ponytail: failed to save session state', error)
+    }
   }
 
   return {
@@ -199,9 +197,10 @@ export function createLevelBook(ctx, options) {
       live.delete(session)
     },
 
-    /** Persist immediately; used on plugin teardown. */
+    /** Flush pending changes; used on plugin teardown. */
     close() {
       if (flushTimer !== undefined) clearTimeout(flushTimer)
+      flushTimer = undefined
       flush()
     },
   }

@@ -13,13 +13,15 @@
  */
 
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import * as plugin from '../index.js'
 import { LEVELS, normalizeLevel, isDeactivationPhrase, looksLikeCodeWork, rulesFor } from '../rules.js'
 import { SKILLS } from '../skills.js'
+import { createPrefs } from '../prefs.js'
+import { createLevelBook } from '../state.js'
 
 let checks = 0
 function check(label, fn) {
@@ -38,6 +40,7 @@ function stubContext() {
   const skills = []
   const commands = []
   const listeners = new Map()
+  const routes = []
   const ctx = {
     skills: { register: (skill) => { skills.push(skill); return () => {} } },
     commands: { register: (definition) => { commands.push(definition); return () => {} } },
@@ -52,8 +55,9 @@ function stubContext() {
     on: (event, handler) => { listeners.set(event, handler); return () => {} },
     inject: (deps, callback) => { callback(ctx) },
     get: () => undefined,
+    connection: { fetch: { register: (route) => { routes.push(route); return () => {} } } },
   }
-  return { ctx, skills, commands, listeners }
+  return { ctx, skills, commands, listeners, routes }
 }
 
 /**
@@ -370,12 +374,18 @@ try {
     assert.match(second.at(-1).content[0].text, /PONYTAIL MODE CHANGED/)
     assert.match(second.at(-1).content[0].text, /level: ultra/)
   })
-  await acheck('turning off after activation appends a stop notice', async () => {
+  await acheck('turning off appends one stop notice and re-enabling injects again', async () => {
     const agent = stubAgent('session-15')
     await step(listener, agent, [userMessage('fix a bug in b.ts')])
     await ponytail('off', agent)
     const second = await step(listener, agent, [userMessage('now fix c.ts')])
+    assert.equal(notices(second), 1)
     assert.match(second.at(-1).content[0].text, /PONYTAIL MODE OFF/)
+    assert.equal(notices(await step(listener, agent, [userMessage('summarize this')])), 0)
+    await ponytail('full', agent)
+    const again = await step(listener, agent, [userMessage('fix e.ts')])
+    assert.equal(notices(again), 1)
+    assert.match(again.at(-1).content[0].text, /PONYTAIL MODE ACTIVE — level: full/)
   })
   await acheck('a level change on a question turn waits for the next code turn', async () => {
     const agent = stubAgent('session-15b')
@@ -499,6 +509,71 @@ try {
       process.env.DSH_PROFILE = previous.profile
       await rm(home, { recursive: true, force: true })
     }
+  })
+
+  console.log('\n9. panel and write safety')
+  await acheck('panel writes use POST JSON and GET stays read-only', async () => {
+    const dir = join(tempHome, 'profiles', 'smoke')
+    const file = join(dir, 'ponytail-config.json')
+    await mkdir(dir, { recursive: true })
+    await writeFile(file, JSON.stringify({ defaultMode: 'ultra', codeOnly: false, autoActivate: true }))
+    const isolated = stubContext()
+    plugin.apply(isolated.ctx, {})
+    const route = isolated.routes.find((entry) => entry.path === '/api/dsh-ponytail')
+    assert.deepEqual([...route.methods].sort(), ['GET', 'POST'])
+    const post = (body) => route.fetch(new Request('http://localhost/api/dsh-ponytail', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }))
+    const read = await route.fetch(new Request('http://localhost/api/dsh-ponytail?set=defaultMode&value=off'))
+    assert.equal(read.status, 200)
+    assert.equal((await read.json()).config.defaultMode, 'ultra')
+    assert.equal(JSON.parse(await readFile(file, 'utf8')).defaultMode, 'ultra')
+    const results = await Promise.all([
+      post({ field: 'codeOnly', value: true }),
+      post({ field: 'autoActivate', value: false }),
+    ])
+    assert.deepEqual(results.map((response) => response.status), [200, 200])
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { defaultMode: 'ultra', codeOnly: true, autoActivate: false })
+    assert.equal((await post({ field: 'codeOnly', value: 'false' })).status, 400)
+    const clientSource = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+    assert.match(clientSource, /onChange: \(e\) => apply\(field, e\.target\.checked\)/)
+    const plain = await route.fetch(new Request('http://localhost/api/dsh-ponytail', {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: '{"field":"codeOnly","value":false}',
+    }))
+    assert.equal(plain.status, 415)
+  })
+  await acheck('preference updates serialize and failed saves keep the live value', async () => {
+    const file = join(tempHome, 'prefs.json')
+    const prefs = createPrefs(file, { defaultMode: 'full', codeOnly: true, autoActivate: true })
+    await Promise.all([
+      prefs.update({ defaultMode: 'lite' }),
+      prefs.update({ codeOnly: false }),
+      prefs.update({ autoActivate: false }),
+      prefs.update({ defaultMode: 'ultra' }),
+    ])
+    const expected = { defaultMode: 'ultra', codeOnly: false, autoActivate: false }
+    assert.deepEqual(prefs.value(), expected)
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), expected)
+    const blocked = join(tempHome, 'blocked')
+    await mkdir(blocked)
+    const broken = createPrefs(blocked, { defaultMode: 'full', codeOnly: true, autoActivate: true })
+    await assert.rejects(broken.update({ defaultMode: 'lite' }))
+    assert.equal(broken.value().defaultMode, 'full')
+  })
+  await acheck('state writes keep a just-used session inside the cap', async () => {
+    const file = join(tempHome, 'sessions.json')
+    const book = createLevelBook({}, { file, defaultLevel: 'full', autoActivate: true })
+    const sessions = Array.from({ length: 501 }, (_, index) => ({ id: `bulk-${index}` }))
+    for (const session of sessions) book.set(session, 'full')
+    book.set(sessions[0], 'ultra')
+    book.close()
+    const saved = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(Object.keys(saved).length, 500)
+    assert.equal(saved['bulk-0'].level, 'ultra')
   })
 
   console.log(`\n${checks} checks passed.\n`)

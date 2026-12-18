@@ -17,6 +17,7 @@
     "skills.js",
     "state.js",
     "prefs.js",
+    "storage.js",
     "schema.js",
     "client.js",
     "cordis.patch.yml",
@@ -28,7 +29,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
-    "check": "node --check index.js && node --check rules.js && node --check skills.js && node --check state.js && node --check prefs.js && node --check schema.js && node --check client.js",
+    "check": "node --check index.js && node --check rules.js && node --check skills.js && node --check state.js && node --check prefs.js && node --check storage.js && node --check schema.js && node --check client.js",
     "test": "node tools/smoke.mjs"
   },
   "dsh": {
